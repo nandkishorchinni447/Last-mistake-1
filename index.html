@@ -1,0 +1,596 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LAST MISTAKE</title>
+<style>
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+font-family:Arial,Helvetica,sans-serif;
+}
+body{
+background:#050816;
+overflow:hidden;
+color:white;
+user-select:none;
+touch-action:none;
+}
+#game{
+width:100vw;
+height:100vh;
+position:relative;
+overflow:hidden;
+background:radial-gradient(circle at top,#172554,#020617 60%);
+}
+.topBar{
+position:absolute;
+top:0;
+left:0;
+width:100%;
+padding:20px;
+display:flex;
+justify-content:space-between;
+align-items:center;
+z-index:10;
+}
+.card{
+background:rgba(255,255,255,.08);
+padding:14px 20px;
+border-radius:18px;
+backdrop-filter:blur(12px);
+font-weight:700;
+}
+.center{
+position:absolute;
+top:50%;
+left:50%;
+transform:translate(-50%,-50%);
+text-align:center;
+width:90%;
+}
+.title{
+font-size:clamp(48px,9vw,110px);
+font-weight:900;
+letter-spacing:4px;
+}
+.subtitle{
+margin-top:10px;
+color:#cbd5e1;
+font-size:20px;
+}
+.btn{
+margin-top:30px;
+display:inline-block;
+padding:18px 36px;
+border-radius:18px;
+background:white;
+color:black;
+font-weight:900;
+font-size:22px;
+cursor:pointer;
+transition:.2s;
+}
+.btn:hover{
+transform:scale(1.05);
+}
+#roundTitle{
+font-size:50px;
+font-weight:900;
+margin-bottom:20px;
+}
+#instruction{
+font-size:34px;
+font-weight:800;
+}
+#arena{
+position:absolute;
+inset:0;
+}
+.circleBtn{
+width:110px;
+height:110px;
+border-radius:50%;
+position:absolute;
+transform:translate(-50%,-50%);
+}
+.hidden{
+display:none;
+}
+#countdown{
+font-size:140px;
+font-weight:900;
+animation:pulse 1s infinite;
+}
+@keyframes pulse{
+0%{transform:scale(1)}
+50%{transform:scale(1.08)}
+100%{transform:scale(1)}
+}
+.playerList{
+position:absolute;
+left:20px;
+bottom:20px;
+width:260px;
+max-height:50vh;
+overflow:auto;
+background:rgba(255,255,255,.07);
+padding:16px;
+border-radius:18px;
+}
+.playerRow{
+display:flex;
+justify-content:space-between;
+padding:8px 0;
+border-bottom:1px solid rgba(255,255,255,.06);
+}
+.alive{
+color:#22c55e;
+}
+.dead{
+color:#ef4444;
+text-decoration:line-through;
+opacity:.6;
+}
+#eliminatedBanner{
+position:absolute;
+top:50%;
+left:50%;
+transform:translate(-50%,-50%);
+font-size:72px;
+font-weight:900;
+color:#ef4444;
+display:none;
+z-index:50;
+animation:pop .4s ease;
+}
+@keyframes pop{
+from{transform:translate(-50%,-50%) scale(.4);opacity:0}
+to{transform:translate(-50%,-50%) scale(1);opacity:1}
+}
+#finalOverlay{
+position:absolute;
+inset:0;
+background:rgba(0,0,0,.88);
+display:none;
+align-items:center;
+justify-content:center;
+flex-direction:column;
+z-index:100;
+text-align:center;
+padding:20px;
+}
+#finalOverlay h1{
+font-size:80px;
+margin-bottom:20px;
+}
+#finalOverlay p{
+font-size:28px;
+color:#cbd5e1;
+}
+.progressBar{
+position:absolute;
+bottom:0;
+left:0;
+height:6px;
+background:#3b82f6;
+width:100%;
+transform-origin:left;
+}
+.flash{
+position:absolute;
+inset:0;
+background:white;
+opacity:0;
+pointer-events:none;
+}
+</style>
+</head>
+<body>
+<div id="game"><div class="topBar">
+<div class="card" id="rank">Rank: Bronze</div>
+<div class="card" id="aliveCount">20 Alive</div>
+<div class="card" id="wins">Wins: 0</div>
+</div><div id="arena"></div>
+<div class="flash" id="flash"></div><div class="center" id="menu">
+<div class="title">LAST MISTAKE</div>
+<div class="subtitle">One mistake and you're eliminated.</div>
+<div class="btn" onclick="startMatch()">PLAY MATCH</div>
+</div><div class="center hidden" id="gameUI">
+<div id="countdown"></div>
+<div id="roundTitle"></div>
+<div id="instruction"></div>
+</div><div class="playerList" id="playerList"></div>
+<div id="eliminatedBanner">ELIMINATED</div><div id="finalOverlay">
+<h1 id="finalTitle">YOU WON</h1>
+<p id="finalText"></p>
+<div class="btn" onclick="restartGame()">PLAY AGAIN</div>
+</div></div><script>
+const arena = document.getElementById('arena');
+const menu = document.getElementById('menu');
+const gameUI = document.getElementById('gameUI');
+const countdownEl = document.getElementById('countdown');
+const roundTitle = document.getElementById('roundTitle');
+const instruction = document.getElementById('instruction');
+const playerList = document.getElementById('playerList');
+const aliveCount = document.getElementById('aliveCount');
+const eliminatedBanner = document.getElementById('eliminatedBanner');
+const finalOverlay = document.getElementById('finalOverlay');
+const finalTitle = document.getElementById('finalTitle');
+const finalText = document.getElementById('finalText');
+const winsEl = document.getElementById('wins');
+const rankEl = document.getElementById('rank');
+const flash = document.getElementById('flash');
+
+let players=[];
+let alivePlayers=[];
+let playerAlive=true;
+let round=0;
+let wins=Number(localStorage.getItem('lm_wins')||0);
+let currentMiniGame='';
+let acceptingInput=false;
+let freezeTouched=false;
+let expectedSequence=[];
+let playerSequence=[];
+let tapCorrect=false;
+
+winsEl.innerHTML='Wins: '+wins;
+
+const names=[
+'ShadowX','RapidFox','Nova','Ghost','Blaze','NinjaKid','Storm','Hyper','Void','Alpha','Echo','KillerBee','Pixel','Lime','Toxic','Drift','Ace','Reactor','Venom','Dash'
+];
+
+function startMatch(){
+menu.classList.add('hidden');
+gameUI.classList.remove('hidden');
+setupPlayers();
+nextRound();
+}
+
+function setupPlayers(){
+players=[];
+playerAlive=true;
+round=0;
+
+players.push({
+name:'YOU',
+alive:true,
+isPlayer:true,
+reaction:0.9,
+memory:0.9,
+panic:0.05
+});
+
+for(let i=0;i<19;i++){
+players.push({
+name:names[i],
+alive:true,
+isPlayer:false,
+reaction:Math.random(),
+memory:Math.random(),
+panic:Math.random()*0.35
+});
+}
+
+updatePlayerList();
+}
+
+function updatePlayerList(){
+playerList.innerHTML='';
+
+alivePlayers = players.filter(p=>p.alive);
+
+aliveCount.innerHTML = alivePlayers.length + ' Alive';
+
+players.forEach(p=>{
+const row=document.createElement('div');
+row.className='playerRow';
+row.innerHTML=`
+<span class="${p.alive?'alive':'dead'}">${p.name}</span>
+<span>${p.alive?'🟢':'💀'}</span>
+`;
+playerList.appendChild(row);
+});
+}
+
+function nextRound(){
+clearArena();
+round++;
+
+if(!playerAlive){
+loseGame();
+return;
+}
+
+if(alivePlayers.length<=1){
+winGame();
+return;
+}
+
+const games=['tapColor','freeze','memory'];
+const selected = games[Math.floor(Math.random()*games.length)];
+
+setTimeout(()=>{
+window[selected]();
+},1200);
+}
+
+function countdown(num,callback){
+countdownEl.innerHTML=num;
+let n=num;
+const interval=setInterval(()=>{
+n--;
+if(n<=0){
+clearInterval(interval);
+countdownEl.innerHTML='GO';
+setTimeout(()=>{
+countdownEl.innerHTML='';
+callback();
+},500);
+}else{
+countdownEl.innerHTML=n;
+}
+},1000);
+}
+
+function tapColor(){
+currentMiniGame='tapColor';
+roundTitle.innerHTML='ROUND '+round;
+
+const colors=['red','blue','green','yellow'];
+const target=colors[Math.floor(Math.random()*colors.length)];
+
+instruction.innerHTML='TAP '+target.toUpperCase();
+
+countdown(3,()=>{
+acceptingInput=true;
+
+colors.forEach(color=>{
+const btn=document.createElement('div');
+btn.className='circleBtn';
+btn.style.background=color;
+btn.style.left=(20+Math.random()*60)+'vw';
+btn.style.top=(25+Math.random()*55)+'vh';
+btn.dataset.color=color;
+
+btn.onclick=()=>{
+if(!acceptingInput) return;
+
+if(color===target){
+tapCorrect=true;
+flashEffect();
+}else{
+eliminatePlayer();
+}
+};
+
+arena.appendChild(btn);
+});
+
+simulateBots('tapColor',target);
+
+setTimeout(()=>{
+acceptingInput=false;
+if(!tapCorrect && playerAlive) eliminatePlayer();
+resolveRound();
+},2500);
+});
+}
+
+function freeze(){
+currentMiniGame='freeze';
+freezeTouched=false;
+
+roundTitle.innerHTML='ROUND '+round;
+instruction.innerHTML='DON\'T TOUCH';
+
+countdown(3,()=>{
+acceptingInput=true;
+
+simulateBots('freeze');
+
+setTimeout(()=>{
+acceptingInput=false;
+if(freezeTouched) eliminatePlayer();
+resolveRound();
+},3000);
+});
+}
+
+function memory(){
+currentMiniGame='memory';
+expectedSequence=[];
+playerSequence=[];
+
+roundTitle.innerHTML='ROUND '+round;
+instruction.innerHTML='MEMORIZE THE SEQUENCE';
+
+const colors=['red','blue','green'];
+
+countdown(3,()=>{
+let i=0;
+
+const show=setInterval(()=>{
+const color=colors[Math.floor(Math.random()*colors.length)];
+expectedSequence.push(color);
+flashColor(color);
+i++;
+
+if(i>=3){
+clearInterval(show);
+setTimeout(()=>{
+showMemoryButtons(colors);
+},1200);
+}
+},800);
+});
+}
+
+function showMemoryButtons(colors){
+instruction.innerHTML='REPEAT THE SEQUENCE';
+acceptingInput=true;
+
+colors.forEach(color=>{
+const btn=document.createElement('div');
+btn.className='circleBtn';
+btn.style.background=color;
+btn.style.left=(25+Math.random()*50)+'vw';
+btn.style.top=(35+Math.random()*40)+'vh';
+
+btn.onclick=()=>{
+if(!acceptingInput) return;
+
+playerSequence.push(color);
+
+const currentIndex=playerSequence.length-1;
+
+if(playerSequence[currentIndex]!==expectedSequence[currentIndex]){
+acceptingInput=false;
+eliminatePlayer();
+resolveRound();
+return;
+}
+
+if(playerSequence.length===expectedSequence.length){
+acceptingInput=false;
+flashEffect();
+resolveRound();
+}
+};
+
+arena.appendChild(btn);
+});
+
+simulateBots('memory');
+
+setTimeout(()=>{
+if(acceptingInput){
+acceptingInput=false;
+eliminatePlayer();
+resolveRound();
+}
+},6000);
+}
+
+function flashColor(color){
+flash.style.background=color;
+flash.style.opacity='.8';
+setTimeout(()=>{
+flash.style.opacity='0';
+},300);
+}
+
+function simulateBots(type,target){
+players.forEach(bot=>{
+if(bot.isPlayer || !bot.alive) return;
+
+let failChance = bot.panic;
+
+if(type==='tapColor'){
+if(bot.reaction<0.35) failChance+=0.3;
+}
+
+if(type==='freeze'){
+if(bot.panic>0.2) failChance+=0.2;
+}
+
+if(type==='memory'){
+if(bot.memory<0.4) failChance+=0.4;
+}
+
+if(Math.random()<failChance){
+setTimeout(()=>{
+bot.alive=false;
+updatePlayerList();
+},500+Math.random()*2000);
+}
+});
+}
+
+function resolveRound(){
+setTimeout(()=>{
+updatePlayerList();
+clearArena();
+tapCorrect=false;
+nextRound();
+},2000);
+}
+
+function eliminatePlayer(){
+if(!playerAlive) return;
+
+playerAlive=false;
+players[0].alive=false;
+updatePlayerList();
+
+eliminatedBanner.style.display='block';
+setTimeout(()=>{
+eliminatedBanner.style.display='none';
+},1500);
+}
+
+function winGame(){
+wins++;
+localStorage.setItem('lm_wins',wins);
+
+winsEl.innerHTML='Wins: '+wins;
+updateRank();
+
+finalTitle.innerHTML='VICTORY';
+finalText.innerHTML='You survived all rounds and became the LAST MISTAKE.';
+finalOverlay.style.display='flex';
+}
+
+function loseGame(){
+updateRank();
+
+finalTitle.innerHTML='ELIMINATED';
+finalText.innerHTML='You survived until Round '+round+'.';
+finalOverlay.style.display='flex';
+}
+
+function updateRank(){
+let rank='Bronze';
+if(wins>=3) rank='Silver';
+if(wins>=7) rank='Gold';
+if(wins>=15) rank='Diamond';
+if(wins>=30) rank='Elite';
+if(wins>=60) rank='Last One';
+
+rankEl.innerHTML='Rank: '+rank;
+}
+
+function clearArena(){
+arena.innerHTML='';
+}
+
+function flashEffect(){
+flash.style.background='white';
+flash.style.opacity='.9';
+setTimeout(()=>{
+flash.style.opacity='0';
+},150);
+}
+
+function restartGame(){
+finalOverlay.style.display='none';
+setupPlayers();
+nextRound();
+}
+
+window.addEventListener('touchstart',()=>{
+if(currentMiniGame==='freeze' && acceptingInput){
+freezeTouched=true;
+}
+},{passive:false});
+
+window.addEventListener('mousedown',()=>{
+if(currentMiniGame==='freeze' && acceptingInput){
+freezeTouched=true;
+}
+});
+
+updateRank();
+</script></body>
+</html>
